@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Story Builder 0.1: local-first, byte-preserving project journal and Git CLI."""
+"""Story Builder 0.2: local-first, byte-preserving project journal and Git CLI."""
 import argparse
 import contextlib
 import hashlib
@@ -186,6 +186,146 @@ def import_jsonl(root, path):
     return {"source_event": src["seq"], "messages": len(rows), "new_messages": len(rows)-len(existing)}
 
 
+def strict_json(data):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            require(key not in result, "Duplicate JSON key: " + key)
+            result[key] = value
+        return result
+    def bad_constant(value):
+        raise ValueError("Nonstandard JSON constant: " + value)
+    return json.loads(data.decode("utf-8"), object_pairs_hook=pairs, parse_constant=bad_constant)
+
+
+def valid_id(value):
+    require(isinstance(value, str) and ID.fullmatch(value), "Invalid production identifier")
+    return value
+
+
+def validate_cast(data):
+    doc = strict_json(data)
+    require(isinstance(doc, dict) and doc.get("schema_version") == 1 and
+            isinstance(doc.get("characters"), list), "Invalid character register")
+    ids, voices, visuals, names = set(), set(), set(), set()
+    for char in doc["characters"]:
+        require(isinstance(char, dict), "Invalid character record")
+        cid = valid_id(char.get("id"))
+        require(cid not in ids, "Duplicate character ID: " + cid)
+        ids.add(cid)
+        require(char.get("entity_type") in ("person", "fictional_source", "narrator"),
+                "A character must represent one individual, not a group")
+        name = char.get("name")
+        require(isinstance(name, str) and name.strip() and not re.search(r"[/&+]|\band\b", name, re.I),
+                "Combined or empty character name")
+        require(name.casefold().strip() not in names, "Ambiguous duplicate character name")
+        names.add(name.casefold().strip())
+        for key, seen in (("voice_profile_id", voices), ("visual_profile_id", visuals)):
+            require(key in char, "Missing profile field: " + key)
+            value = char[key]
+            if value is not None:
+                valid_id(value)
+                require(value not in seen, "Shared character profile: " + value)
+                seen.add(value)
+    for char in doc["characters"]:
+        relationships = char.get("related_character_ids", [])
+        require(isinstance(relationships, list) and all(isinstance(i, str) and i in ids and
+                i != char["id"] for i in relationships), "Invalid character relationship")
+    return doc
+
+
+def validate_annotation(data, scene_bytes, scene_id, cast):
+    doc = strict_json(data)
+    require(isinstance(doc, dict) and doc.get("schema_version") == 1, "Invalid annotation schema")
+    require(doc.get("scene_id") == scene_id and doc.get("source_sha256") == digest(scene_bytes),
+            "Annotation scene or source hash mismatch")
+    require(isinstance(doc.get("defaults", {}), dict), "Scene defaults must be an object")
+    require(isinstance(doc.get("segments"), list), "Segments must be an array")
+    require(doc.get("status") in ("draft", "reviewed"), "Invalid annotation status")
+    ids = set()
+    speakers = {c["id"] for c in cast["characters"]} if cast else set()
+    end = 0
+    gaps = []
+    unresolved = []
+    for seg in doc["segments"]:
+        require(isinstance(seg, dict), "Invalid segment")
+        sid = valid_id(seg.get("id"))
+        require(sid not in ids, "Duplicate segment ID: " + sid)
+        ids.add(sid)
+        a, b = seg.get("start_byte"), seg.get("end_byte")
+        require(type(a) is int and type(b) is int and end <= a < b <= len(scene_bytes),
+                "Invalid, overlapping or unordered source anchor: " + sid)
+        if scene_bytes[end:a].strip():
+            gaps.append([end, a])
+        text = scene_bytes[a:b].decode("utf-8")
+        require(seg.get("source_text") == text, "Exact source text mismatch: " + sid)
+        kind = seg.get("kind")
+        require(kind in ("dialogue", "narration", "thought", "readback", "nonspoken"),
+                "Invalid segment type")
+        speaker = seg.get("speaker_id")
+        require("speaker_id" in seg and "spoken_text" in seg, "Missing speaker or spoken text")
+        if kind == "nonspoken":
+            require(speaker is None and seg["spoken_text"] is None, "Nonspoken segment cannot contain TTS text")
+        else:
+            require(seg["spoken_text"] == text, "Spoken text differs from exact source: " + sid)
+            if speaker is None:
+                unresolved.append(sid)
+            else:
+                require(valid_id(speaker) in speakers, "Unknown speaker ID: " + speaker)
+        require(isinstance(seg.get("delivery", {}), dict), "Delivery must be separate metadata")
+        cues = seg.get("cues", [])
+        require(isinstance(cues, list), "Cues must be an array")
+        for cue in cues:
+            require(isinstance(cue, dict) and cue.get("kind") in ("sfx", "music", "ambience", "reverb", "visual", "silence")
+                    and cue.get("anchor") in ("before", "during", "after"), "Invalid cue or anchor")
+            cid = valid_id(cue.get("id"))
+            require(cid not in ids, "Duplicate segment/cue ID")
+            ids.add(cid)
+        end = b
+    if scene_bytes[end:].strip():
+        gaps.append([end, len(scene_bytes)])
+    return doc, gaps, unresolved
+
+
+def production_records(root, events, scenes, views):
+    cast_event = None
+    annotations = {}
+    for e in events:
+        if e["kind"] == "cast":
+            cast_event = e
+        elif e["kind"] == "annotate":
+            annotations[e["id"]] = e
+    cast = None
+    if cast_event:
+        data = object_bytes(root, cast_event["sha256"])
+        cast = validate_cast(data)
+        views["production/characters.json"] = data
+    pending, stale, gaps, unresolved, invalid = [], [], {}, {}, {}
+    for sid, scene in scenes.items():
+        if sid not in annotations:
+            pending.append(sid)
+            continue
+        e = annotations[sid]
+        data = object_bytes(root, e["sha256"])
+        views["production/annotations/" + valid_id(sid) + ".json"] = data
+        if e["scene_sha256"] != scene["sha256"] or e.get("cast_sha256") != (cast_event["sha256"] if cast_event else None):
+            stale.append(sid)
+            continue
+        try:
+            _, missing, unknown = validate_annotation(data, object_bytes(root, scene["sha256"]), sid, cast)
+            if missing:
+                gaps[sid] = missing
+            if unknown:
+                unresolved[sid] = unknown
+        except (ValueError, KeyError, TypeError) as exc:
+            invalid[sid] = str(exc)
+    return {"pending_annotations": sorted(pending), "stale_annotations": sorted(stale),
+            "uncovered_source_ranges": gaps, "unresolved_speakers": unresolved,
+            "invalid_annotations": invalid,
+            "structural_annotation_check": "pass" if scenes and cast and not any((pending, stale, gaps, unresolved, invalid)) else "blocked",
+            "final_render_readiness": "not assessed; editorial, asset, rights and production checks required"}
+
+
 def materialize(root, events):
     scenes, locks, docs, productions = {}, {}, {}, {}
     for e in events:
@@ -219,6 +359,7 @@ def materialize(root, events):
         views["production/" + i + ".md"] = object_bytes(root, e["sha256"])
         if e["manuscript_sha256"] != digest(master):
             stale.append(i)
+    production_records(root, events, scenes, views)
     return views, scenes, locks, stale
 
 
@@ -253,7 +394,8 @@ def audit(root, expected=None, check_views=True):
     return {"events": len(ev), "scenes": sorted(scenes), "locks": sorted(locks),
             "missing_expected_scenes": missing, "reported_gap_events": gaps,
             "stale_productions": stale, "partial_or_unknown_captures": partial, "orphan_objects": orphan,
-            "historical_completeness": "unknown; inspect source coverage"}
+            "historical_completeness": "unknown; inspect source coverage",
+            "production_annotations": production_records(root, ev, scenes, views)}
 
 
 def checkpoint(root):
@@ -365,16 +507,18 @@ def main():
     q.add_argument("project")
     q.add_argument("--title", required=True)
     for name in ("capture", "scene", "canon", "bible", "lock", "unlock", "gap", "production",
-                 "audit", "checkpoint", "sync", "export", "import-jsonl"):
+                 "audit", "checkpoint", "sync", "export", "import-jsonl", "cast", "annotate", "validate-production"):
         q = s.add_parser(name)
         q.add_argument("project")
-        if name in ("capture", "scene", "canon", "bible", "lock", "unlock", "gap", "production", "import-jsonl"):
+        if name in ("capture", "scene", "canon", "bible", "lock", "unlock", "gap", "production", "import-jsonl", "cast", "annotate"):
             q.add_argument("file", help="Exact source file; never reconstructed from a summary")
         if name in ("scene", "canon", "bible", "lock", "unlock"):
             q.add_argument("--id", required=True)
         if name == "capture":
             q.add_argument("--role", choices=["user", "assistant", "import", "asset", "research"], required=True)
             q.add_argument("--status", choices=["complete", "partial", "unknown"], default="unknown")
+        if name == "annotate":
+            q.add_argument("--scene", required=True)
         if name == "scene":
             q.add_argument("--order", type=int, required=True)
             q.add_argument("--source-event", type=int)
@@ -411,6 +555,10 @@ def main():
             result = audit(root, expected)
             print(json.dumps(result, indent=2))
             return None if not result["missing_expected_scenes"] else 2
+        if a.cmd == "validate-production":
+            result = audit(root)["production_annotations"]
+            print(json.dumps(result, indent=2))
+            return 0 if result["structural_annotation_check"] == "pass" else 2
         if a.cmd == "checkpoint":
             return checkpoint(root)
         if a.cmd == "sync":
@@ -434,6 +582,16 @@ def main():
             fields["id"] = safe_id(a.id)
         if a.cmd == "capture":
             fields.update(role=a.role, status=a.status, filename=Path(a.file).name)
+        elif a.cmd == "cast":
+            validate_cast(b)
+        elif a.cmd == "annotate":
+            sid = valid_id(a.scene)
+            require(sid in scenes, "Unknown scene")
+            cast_event = next((e for e in reversed(ev) if e["kind"] == "cast"), None)
+            cast = validate_cast(object_bytes(root, cast_event["sha256"])) if cast_event else None
+            validate_annotation(b, object_bytes(root, scenes[sid]["sha256"]), sid, cast)
+            fields.update(id=sid, scene_sha256=scenes[sid]["sha256"],
+                          cast_sha256=cast_event["sha256"] if cast_event else None)
         elif a.cmd == "scene":
             b.decode("utf-8")
             require(b.strip() and a.order >= 0, "Empty scene or invalid order")

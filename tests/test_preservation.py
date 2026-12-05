@@ -166,5 +166,62 @@ class PreservationTests(unittest.TestCase):
         self.assertEqual(self.run_cli("audit")["events"], 1)
 
 
+    def test_annotation_validation_and_staleness(self):
+        raw = "Hello. Mara smiled.".encode()
+        self.scene(raw)
+        cast = {"schema_version":1,"characters":[
+            {"id":"mara","name":"Mara","entity_type":"person","voice_profile_id":"v-mara","visual_profile_id":"p-mara"},
+            {"id":"narrator","name":"Narrator","entity_type":"narrator","voice_profile_id":"v-narrator","visual_profile_id":None}]}
+        self.run_cli("cast", self.file(json.dumps(cast).encode()))
+        doc = {"schema_version":1,"scene_id":"ch01","source_sha256":hashlib.sha256(raw).hexdigest(),
+               "status":"draft","segments":[
+                   {"id":"s1","kind":"dialogue","start_byte":0,"end_byte":6,"source_text":"Hello.","spoken_text":"Hello.","speaker_id":"mara"},
+                   {"id":"s2","kind":"narration","start_byte":7,"end_byte":19,"source_text":"Mara smiled.","spoken_text":"Mara smiled.","speaker_id":"narrator"}]}
+        self.run_cli("annotate", self.file(b"{broken"), "--scene","ch01",ok=False)
+        self.assertEqual(self.run_cli("audit")["production_annotations"]["pending_annotations"],["ch01"])
+        self.run_cli("annotate", self.file(json.dumps(doc).encode()), "--scene","ch01")
+        self.assertEqual(self.run_cli("validate-production")["structural_annotation_check"],"pass")
+        self.assertEqual(self.run_cli("audit")["partial_or_unknown_captures"],[])
+        self.scene(b"Changed scene.")
+        self.assertEqual(self.run_cli("audit")["production_annotations"]["stale_annotations"],["ch01"])
+        self.run_cli("validate-production",ok=False)
+
+    def test_reject_merged_cast_and_duplicate_profiles(self):
+        char = {"id":"mara","name":"Mara / Felix","entity_type":"person","voice_profile_id":"v1","visual_profile_id":"p1"}
+        cast = {"schema_version":1,"characters":[char]}
+        self.run_cli("cast",self.file(json.dumps(cast).encode()),ok=False)
+        char["name"]="Mara"
+        cast["characters"].append(dict(char,id="felix",name="Felix"))
+        self.run_cli("cast",self.file(json.dumps(cast).encode()),ok=False)
+        self.assertEqual(self.run_cli("audit")["events"],0)
+
+    def test_annotation_rejects_bad_anchors_and_unknown_speakers(self):
+        raw = "Hello.".encode()
+        self.scene(raw)
+        seg = {"id":"s1","kind":"dialogue","start_byte":0,"end_byte":6,"source_text":"Hello.","spoken_text":"Hello.","speaker_id":"unknown"}
+        doc = {"schema_version":1,"scene_id":"ch01","source_sha256":hashlib.sha256(raw).hexdigest(),"status":"draft","segments":[seg]}
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01",ok=False)
+        seg["speaker_id"]=None
+        seg["end_byte"]=7
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01",ok=False)
+        seg["end_byte"]=6
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01")
+        self.assertEqual(self.run_cli("audit")["production_annotations"]["unresolved_speakers"],{"ch01":["s1"]})
+        self.run_cli("validate-production",ok=False)
+
+    def test_annotation_rejects_spoken_changes_and_flags_coverage(self):
+        raw=b"Hello. Goodbye."
+        self.scene(raw)
+        cast={"schema_version":1,"characters":[{"id":"mara","name":"Mara","entity_type":"person","voice_profile_id":"v1","visual_profile_id":"p1"}]}
+        self.run_cli("cast",self.file(json.dumps(cast).encode()))
+        seg={"id":"s1","kind":"dialogue","start_byte":0,"end_byte":6,"source_text":"Hello.","spoken_text":"Goodbye.","speaker_id":"mara"}
+        doc={"schema_version":1,"scene_id":"ch01","source_sha256":hashlib.sha256(raw).hexdigest(),"status":"draft","segments":[seg]}
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01",ok=False)
+        seg["spoken_text"]="Hello."
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01")
+        self.assertTrue(self.run_cli("audit")["production_annotations"]["uncovered_source_ranges"])
+        self.run_cli("validate-production",ok=False)
+
+
 if __name__ == "__main__":
     unittest.main()
