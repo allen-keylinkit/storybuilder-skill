@@ -37,11 +37,11 @@ Story Builder was created so authors can preserve their own work independently a
 
 | Environment | How to use |
 | --- | --- |
-| Claude Code | Copy the canonical skill folder into ~/.claude/skills/ and invoke /storybuilder-skill. |
-| Gemini CLI | Use the native skill installer with the canonical subdirectory (see CROSS_PLATFORM.md). |
-| Codex | Copy the canonical folder into ~/.agents/skills/ or the project skill directory; invoke $storybuilder-skill. |
-| Other compatible agents | Install the whole skill folder using the host's instructions. |
-| Browser or phone | Use skill upload if available; otherwise provide SKILL.md as instructions. Execution and Git access depend on the host. |
+| Claude Code | Copy `skills/storybuilder-skill/` into ~/.claude/skills/ and invoke /storybuilder-skill. |
+| Gemini CLI | Use the native skill installer with `skills/storybuilder-skill/` (see CROSS_PLATFORM.md). |
+| Codex | Copy `skills/storybuilder-skill/` into ~/.agents/skills/ or the project skill directory; invoke $storybuilder-skill. |
+| Other compatible agents | Install only `skills/storybuilder-skill/` using the host's instructions. |
+| Browser or phone | Upload only `skills/storybuilder-skill/` if supported; otherwise provide its SKILL.md as instructions. Execution and Git access depend on the host. |
 
 ChatGPT plugin directory submission is a separate process; this repository does not imply directory approval. No host-specific end-to-end compatibility certification is claimed.
 
@@ -55,7 +55,7 @@ Or:
 
 > Use Story Builder to import my existing AI story. Preserve every available original and revision, identify any missing source, and put it in a private Git repository that I control.
 
-For executable preservation install Python 3.10+ and Git 2.28+ and configure your Git author identity. No additional Python packages or Mythiverse API keys are needed.
+From the canonical `skills/storybuilder-skill/` directory, for executable preservation install Python 3.10+ and Git 2.28+ and configure your Git author identity. No additional Python packages or Mythiverse API keys are needed.
 
 ```sh
 python scripts/storybuilder.py init /path/to/my-story --title "My Story"
@@ -75,6 +75,10 @@ The skill cannot intercept every ordinary AI chat or automatically recover unava
 
 ## Free independent use
 
-The founder intends this skill to be usable without paying Mythiverse or ever joining the platform. A formal software redistribution/open-source license has not yet been selected; free use is not the same as an open-source license. Do not infer rights to redistribute or commercially repackage the software or third-party material.
+The founder intends this skill to be usable without paying Mythiverse or ever joining the platform. The software and associated documentation are distributed under the [MIT License](LICENSE). This does not license the novel, trademarks or third-party content.
 
 The story that inspired this project asks what happens when humanity stops creating. Story Builder is a practical answer: use AI to help create, not to surrender control.
+
+## Version 0.2.0
+
+The installed skill now includes its regression tests. Use `cast`, `annotate` and `validate-production` for structural production checks; see [the workflow](skills/storybuilder-skill/references/workflows.md). Drafting remains independent of optional annotations. Structural validation is not final render approval.

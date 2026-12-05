@@ -11,4 +11,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m unittest discover -s tests -v
+      - name: Verify compatibility mirror
+        run: |
+          diff -u SKILL.md skills/storybuilder-skill/SKILL.md
+          diff -r scripts skills/storybuilder-skill/scripts
+          diff -r references skills/storybuilder-skill/references
+          diff -r tests skills/storybuilder-skill/tests
+          diff -u VERSION skills/storybuilder-skill/VERSION
+          diff -u LICENSE skills/storybuilder-skill/LICENSE
+          diff -r assets/templates skills/storybuilder-skill/assets/templates
+          diff -r assets/examples skills/storybuilder-skill/assets/examples
+          python -c 'import json; from pathlib import Path; assert json.loads(Path("plugin.json").read_text())["version"] == Path("VERSION").read_text().strip()'
+      - name: Run tests from installed canonical skill
+        working-directory: skills/storybuilder-skill
+        run: python -m unittest discover -s tests -v
