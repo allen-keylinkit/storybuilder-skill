@@ -106,8 +106,24 @@ def object_bytes(root, h):
     return b
 
 
+def parse_jsonl(data):
+    rows = []
+    for n, line in enumerate(data.decode("utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        require(isinstance(row, dict) and row.get("role") in ("user", "assistant") and
+                isinstance(row.get("content"), str), "Invalid transcript row " + str(n))
+        require(row.get("status", "unknown") in ("complete", "partial", "unknown"), "Invalid row status")
+        require(row.get("id") is None or isinstance(row.get("id"), str), "Invalid source ID")
+        rows.append((n, row))
+    require(rows, "Transcript is empty")
+    return rows
+
+
 def read_events(root):
     events = []
+    imports = {}
     prev = None
     for n, p in enumerate(sorted((root / "events").glob("*")), 1):
         require(p.is_file() and p.suffix == ".json", "Unexpected event entry: " + p.name)
@@ -125,13 +141,23 @@ def read_events(root):
             start = e["source_start"]
             require(isinstance(start, int) and start >= 0 and src[start:start+len(b)] == b,
                     "Source slice mismatch")
+        if e.get("source_import"):
+            src = e["source_import"]
+            require(isinstance(src, int) and 1 <= src < n and events[src-1]["kind"] == "capture",
+                    "Invalid transcript source")
+            if src not in imports:
+                imports[src] = dict(parse_jsonl(object_bytes(root, events[src-1]["sha256"])))
+            row = imports[src][e["source_line"]]
+            require(row["content"].encode("utf-8") == b and row["role"] == e["role"] and
+                    row.get("status", "unknown") == e["status"] and row.get("id") == e.get("source_id"),
+                    "Decoded transcript row mismatch")
         prev = digest(raw)
         events.append(e)
     return events
 
 
-def add_event(root, kind, data, **fields):
-    ev = read_events(root)
+def add_event(root, kind, data, history=None, **fields):
+    ev = read_events(root) if history is None else history
     n = len(ev) + 1
     h = digest(data)
     e = dict(schema_version=VERSION, seq=n, prev=None if n == 1 else
@@ -139,7 +165,25 @@ def add_event(root, kind, data, **fields):
              kind=kind, sha256=h, bytes=len(data), **fields)
     write(root / "objects" / h, data, immutable=True)
     write(root / "events" / f"{n:08d}.json", encode(e), immutable=True)
+    if history is not None:
+        history.append(e)
     return e
+
+
+def import_jsonl(root, path):
+    raw = path.read_bytes()
+    rows = parse_jsonl(raw)
+    ev = read_events(root)
+    archives = [e for e in ev if e["kind"] == "capture" and e.get("format") == "jsonl-v1" and e["sha256"] == digest(raw)]
+    src = archives[0] if archives else add_event(root, "capture", raw, history=ev, role="import",
+                                               status="unknown", filename=path.name, format="jsonl-v1")
+    existing = {e["source_line"] for e in ev if e.get("source_import") == src["seq"]}
+    for line, row in rows:
+        if line not in existing:
+            add_event(root, "capture", row["content"].encode("utf-8"), history=ev, role=row["role"],
+                      status=row.get("status", "unknown"), source_import=src["seq"], source_line=line,
+                      source_id=row.get("id"))
+    return {"source_event": src["seq"], "messages": len(rows), "new_messages": len(rows)-len(existing)}
 
 
 def materialize(root, events):
@@ -290,10 +334,10 @@ def main():
     q.add_argument("project")
     q.add_argument("--title", required=True)
     for name in ("capture", "scene", "canon", "bible", "lock", "unlock", "gap", "production",
-                 "audit", "checkpoint", "sync", "export"):
+                 "audit", "checkpoint", "sync", "export", "import-jsonl"):
         q = s.add_parser(name)
         q.add_argument("project")
-        if name in ("capture", "scene", "canon", "bible", "lock", "unlock", "gap", "production"):
+        if name in ("capture", "scene", "canon", "bible", "lock", "unlock", "gap", "production", "import-jsonl"):
             q.add_argument("file", help="Exact source file; never reconstructed from a summary")
         if name in ("scene", "canon", "bible", "lock", "unlock"):
             q.add_argument("--id", required=True)
@@ -348,6 +392,9 @@ def main():
             git(root, "bundle", "verify", str(dest))
             return dict(receipt, bundle=str(dest), bundle_sha256=digest(dest.read_bytes()))
         validate_previous(root)
+        if a.cmd == "import-jsonl":
+            info = import_jsonl(root, Path(a.file))
+            return dict(checkpoint(root), imported=info)
         ev = read_events(root)
         views, scenes, locks, stale = materialize(root, ev)
         b = Path(a.file).read_bytes()
