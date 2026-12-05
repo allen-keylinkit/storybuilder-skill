@@ -17,7 +17,7 @@ Adaptation by explicit author choice: scene heading (INT/EXT, location, time), a
 ## Per-scene template
 Scene ID / manuscript digest / source paragraph IDs or exact offsets / speaker / exact spoken lines / delivery / timing / SFX / music / space / visuals / rights / approval / status. Keep production artifacts independently versioned. If prose changes, audit reports stale master; re-review and regenerate only affected cues where possible. Keep prior master and media. Record coverage and rights review as captured files. Publishing requires explicit release selection and audience visibility, not Git sync.
 
-## Character identity and asset isolation (mandatory)
+## Character identity and asset isolation (creative guidance)
 
 - One distinct person or fictional speaking source per stable character ID, cast row and character bible record. Never combine spouses, twins, siblings, clinical teams, reporters, or unrelated supporting characters into a shared identity or a slash-separated cast row. Relationships and scene membership are links between IDs, not identities.
 - Every identifiable on-screen character (including silent characters) receives a separate visual profile, individual reference images and versioned appearance states. Each speaking character receives an independent voice profile, voice assignment and dialogue attribution. Missing appearance or voice details are marked pending, not invented as approved canon. A single actor may perform multiple parts only with explicitly approved distinct character-specific performance profiles.
@@ -25,4 +25,6 @@ Scene ID / manuscript digest / source paragraph IDs or exact offsets / speaker /
 - Each visual cue resolves character IDs to the correct individual reference asset and appearance state; each voice cue resolves speaker ID to the correct voice profile and track. Do not generate a composite portrait or shared voice from a grouped biography. A group scene may intentionally show several people together using their separate references.
 - Audit the full manuscript, cast, bible, dialogue labels and scene appearances, including minor and silent roles. Detect combined cast rows, duplicate IDs, ambiguous names, missing references and unresolved assignments; block final production on unresolved identity/asset errors. Preserve source prose, and regenerate affected exports after correction. Do not claim semantic attribution is verified by a simple string check.
 
-Regression example: Aaron (emergency physician), Emily (nurse and Aaron's wife), and an unnamed clinical colleague in The War of the Worlds: The Signal must be three separate identities, not "AARON / EMILY / CLINICIAN". Their relationship does not justify a shared voice or image.
+Regression example (synthetic): Mara (engineer), Felix (teacher and Mara’s spouse), and an unnamed neighbor are three independent identities, never "MARA / FELIX / NEIGHBOR". Relationships do not justify a shared voice or image.
+
+Use `cast`, `annotate` and `validate-production` for supported structural checks; see production-integrity.md. Artistic, semantic and final render checks remain editorial guidance.

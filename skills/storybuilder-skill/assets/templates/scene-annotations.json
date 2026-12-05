@@ -1,11 +1,10 @@
 {
   "schema_version": 1,
-  "scene_id": "scene-demo",
-  "source_revision": "EXAMPLE_SHA256_REPLACE_WITH_ACTUAL",
+  "scene_id": "ch01",
+  "source_sha256": "REPLACE_WITH_SHA256_OF_EXACT_SCENE_BYTES",
   "status": "draft",
   "defaults": {
     "location_id": "loc-kitchen",
-    "acoustic_space_id": "room-kitchen",
     "ambience_id": "amb-kitchen",
     "music": {
       "mode": "silence",
@@ -14,41 +13,26 @@
   },
   "segments": [
     {
-      "id": "seg-01",
+      "id": "s1",
       "kind": "dialogue",
-      "speaker_id": "char-mara",
-      "spoken_text": "Are you ready?",
-      "source_anchor": {
-        "start_byte": 0,
-        "end_byte": 14,
-        "revision": "EXAMPLE_ONLY"
-      },
+      "start_byte": 0,
+      "end_byte": 6,
+      "source_text": "Hello.",
+      "spoken_text": "Hello.",
+      "speaker_id": "mara",
       "delivery": {
-        "volume": "quiet",
-        "emotion": "anticipation",
-        "origin": "inferred_proposal"
+        "volume": "quiet"
       },
-      "cues": [
-        {
-          "id": "cue-01",
-          "kind": "sfx",
-          "asset_id": "sfx-kettle-click",
-          "anchor": "before_segment",
-          "status": "proposed"
-        }
-      ]
+      "cues": []
     },
     {
-      "id": "seg-02",
+      "id": "s2",
       "kind": "narration",
-      "speaker_id": "narrator",
-      "spoken_text": "Mara asked.",
-      "source_anchor": {
-        "start_byte": 16,
-        "end_byte": 27,
-        "revision": "EXAMPLE_ONLY"
-      }
+      "start_byte": 7,
+      "end_byte": 19,
+      "source_text": "Mara smiled.",
+      "spoken_text": "Mara smiled.",
+      "speaker_id": "narrator"
     }
-  ],
-  "note": "Illustrative metadata, not a validated source mapping; replace placeholder hashes and ranges before use."
+  ]
 }

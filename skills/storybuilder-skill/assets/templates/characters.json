@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "characters": [
+    {
+      "id": "mara",
+      "name": "Mara",
+      "entity_type": "person",
+      "voice_profile_id": "v-mara",
+      "visual_profile_id": "p-mara"
+    },
+    {
+      "id": "narrator",
+      "name": "Narrator",
+      "entity_type": "narrator",
+      "voice_profile_id": "v-narrator",
+      "visual_profile_id": null
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # Production Integrity Standard — invisible annotation and progressive enrichment
 
-## Author experience (mandatory)
+## Author experience (skill guidance)
 Creative prose and listen-and-revise playback are the primary interface. Never force the author to fill production forms or approve every cue during drafting. Write the full readable scene first; preserve exact available text immediately. Capture lightweight production metadata as part of the same creative operation where supported, or in an explicitly separate enrichment pass. Never send markup, IDs, stage directions or hidden metadata to ordinary narration playback. Do not claim asynchronous enrichment is running unless the actual host supports and executes a durable job. No credit consumption or external media generation without applicable authorization.
 
 ## Three levels of enrichment
@@ -30,7 +30,10 @@ Narrative scene -> ordered performance segments -> optional visual sequences/sho
 10. Human-readable and machine-readable masters derive from one versioned production record. Validate references, full performance coverage, assets, rights, captions, release provenance and independent restore. Editorial/artistic accuracy still requires review.
 
 ## Skill-only implementation boundary
-This specification is mandatory creative guidance, not an implemented automatic tagging or validation engine. The current CLI can capture sidecar JSON via capture --role research and preserve it as exact bytes with source references in the record; it does not automatically generate, remap or validate production metadata. For the skill, ask the agent to produce sidecar records without showing them in the creative response, save them through existing capture utilities, and report actual preservation state. If host lacks execution, supply exportable records and explicitly report limitations. Do not alter manuscript bytes to embed tags. Future runner/studio should use a durable enrichment queue and deterministic validation with configurable latency/quality budgets; no UI blocking on optional enrichment. No change to any existing novel repository.
+
+The CLI now validates structured records with `cast PROJECT CHARACTERS.json`, `annotate PROJECT ANNOTATIONS.json --scene SCENE_ID`, and `validate-production PROJECT`. Save prose first. Invalid structured JSON, merged names, duplicate IDs/profiles, unknown speakers, invalid anchors and mismatched source or spoken text are rejected before the annotation event is committed. Incomplete coverage, unresolved speakers and stale scene/cast hashes appear in audit and block the structural validation command; they do not block ordinary manuscript drafting. Valid annotations are distinct events, not uncertain conversation captures. See the templates and workflows. For unrelated complete research files use `capture --role research --status complete`; this raw archive command intentionally accepts arbitrary bytes and does not certify JSON validity. Never use raw capture as a substitute for validated production metadata.
+
+Automatic tagging, deterministic remapping, semantic speaker identification, asset/rights verification, full mega-script compilation and final rendering gates are not implemented. The broader requirements above are creative guidance and future acceptance criteria, not claims of code enforcement. Structural pass is not final render readiness. The agent can infer sidecars in a separate pass; no background processing claim without a real job. Never modify prose to embed metadata. No change to any existing novel repository.
 
 ## Acceptance scenarios for implementation
 - Long chapter readback contains prose only, no markup, and exact source is preserved even if enrichment fails.
