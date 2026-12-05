@@ -1,0 +1,46 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mythiverse-story-builder",
+  "version": "0.1.0",
+  "description": "Develop and revise stories, maintain canon, and prepare portable manuscripts and production scripts.",
+  "author": {
+    "name": "Mythiverse",
+    "url": "https://github.com/allen-keylinkit/storybuilder-skill"
+  },
+  "homepage": "https://github.com/allen-keylinkit/storybuilder-skill",
+  "repository": "https://github.com/allen-keylinkit/storybuilder-skill",
+  "keywords": [
+    "writing",
+    "storytelling",
+    "manuscript",
+    "audiobook"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Mythiverse Story Builder",
+        "shortDescription": "Write and preserve stories",
+        "longDescription": "Develop an original story or continue an existing manuscript. Build characters, timelines and canon, revise scenes, and prepare audiobook, cinematic audiobook and screenplay scripts. Preserve supplied creative text and revision history in a project you control when the host supports Python, Git and authorized filesystem access. Import available story exports, identify known gaps, and verify remote Git snapshots when explicitly authorized. In hosts without execution access, use the writing workflow and export complete text manually. Does not automatically retrieve inaccessible conversations, render audio or video, or connect to a Mythiverse account.",
+        "developerName": "Mythiverse",
+        "category": "Productivity",
+        "capabilities": [],
+        "websiteURL": "https://github.com/allen-keylinkit/storybuilder-skill",
+        "supportURL": "https://github.com/allen-keylinkit/storybuilder-skill/issues",
+        "privacyPolicyURL": "https://github.com/allen-keylinkit/storybuilder-skill/blob/main/PRIVACY.md",
+        "termsOfServiceURL": "https://github.com/allen-keylinkit/storybuilder-skill/blob/main/TERMS.md",
+        "defaultPrompt": [
+          "Help me develop my story idea into a novel.",
+          "Import my available manuscript and identify missing chapters.",
+          "Adapt my manuscript into a cinematic audiobook script."
+        ],
+        "brandColor": "#18283C",
+        "brandColorDark": "#E5C18A",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/icon.svg"
+      },
+      "publication": {
+        "release_notes": "Initial skills-only release: creative writing, canon, manuscript revision, source migration and optional Git preservation."
+      }
+    }
+  }
+}
