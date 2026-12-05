@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Story Builder 0.2: local-first, byte-preserving project journal and Git CLI."""
+"""Story Builder 0.2.1: local-first, byte-preserving project journal and Git CLI."""
 import argparse
 import contextlib
 import hashlib
@@ -207,7 +207,7 @@ def validate_cast(data):
     doc = strict_json(data)
     require(isinstance(doc, dict) and doc.get("schema_version") == 1 and
             isinstance(doc.get("characters"), list), "Invalid character register")
-    ids, voices, visuals, names = set(), set(), set(), set()
+    ids, voices, visuals, names = set(), set(), set(), {}
     for char in doc["characters"]:
         require(isinstance(char, dict), "Invalid character record")
         cid = valid_id(char.get("id"))
@@ -218,8 +218,12 @@ def validate_cast(data):
         name = char.get("name")
         require(isinstance(name, str) and name.strip() and not re.search(r"[/&+]|\band\b", name, re.I),
                 "Combined or empty character name")
-        require(name.casefold().strip() not in names, "Ambiguous duplicate character name")
-        names.add(name.casefold().strip())
+        if "," in name:
+            require(char.get("unusual_name_author_confirmed") is True and
+                    isinstance(char.get("name_confirmation_reason"), str) and
+                    char["name_confirmation_reason"].strip(),
+                    "Comma in character name requires explicit author confirmation of one individual")
+        names.setdefault(" ".join(name.casefold().split()), []).append(char)
         for key, seen in (("voice_profile_id", voices), ("visual_profile_id", visuals)):
             require(key in char, "Missing profile field: " + key)
             value = char[key]
@@ -227,6 +231,17 @@ def validate_cast(data):
                 valid_id(value)
                 require(value not in seen, "Shared character profile: " + value)
                 seen.add(value)
+    for group in names.values():
+        if len(group) > 1:
+            labels = set()
+            for char in group:
+                require(char.get("same_name_author_confirmed") is True,
+                        "Same-name individuals require explicit author confirmation")
+                label = char.get("identity_disambiguation")
+                require(isinstance(label, str) and label.strip() and
+                        label.casefold().strip() not in labels,
+                        "Same-name individuals require distinct identity descriptions")
+                labels.add(label.casefold().strip())
     for char in doc["characters"]:
         relationships = char.get("related_character_ids", [])
         require(isinstance(relationships, list) and all(isinstance(i, str) and i in ids and
@@ -243,10 +258,12 @@ def validate_annotation(data, scene_bytes, scene_id, cast):
     require(isinstance(doc.get("segments"), list), "Segments must be an array")
     require(doc.get("status") in ("draft", "reviewed"), "Invalid annotation status")
     ids = set()
-    speakers = {c["id"] for c in cast["characters"]} if cast else set()
+    speakers = {c["id"]: c for c in cast["characters"]} if cast else {}
     end = 0
     gaps = []
     unresolved = []
+    missing_voices = []
+    nonspoken = []
     for seg in doc["segments"]:
         require(isinstance(seg, dict), "Invalid segment")
         sid = valid_id(seg.get("id"))
@@ -266,12 +283,24 @@ def validate_annotation(data, scene_bytes, scene_id, cast):
         require("speaker_id" in seg and "spoken_text" in seg, "Missing speaker or spoken text")
         if kind == "nonspoken":
             require(speaker is None and seg["spoken_text"] is None, "Nonspoken segment cannot contain TTS text")
+            # Classification alone is not permission to omit source words.
+            # A review record is bound to this exact scene revision and range.
+            if text.strip():
+                review = seg.get("nonspoken_review")
+                confirmed = (isinstance(review, dict) and review.get("author_confirmed") is True
+                             and isinstance(review.get("reason"), str) and bool(review["reason"].strip())
+                             and review.get("source_sha256") == doc["source_sha256"]
+                             and review.get("start_byte") == a and review.get("end_byte") == b)
+                nonspoken.append({"segment_id": sid, "start_byte": a, "end_byte": b,
+                                  "source_text": text, "author_review_recorded": confirmed})
         else:
             require(seg["spoken_text"] == text, "Spoken text differs from exact source: " + sid)
             if speaker is None:
                 unresolved.append(sid)
             else:
                 require(valid_id(speaker) in speakers, "Unknown speaker ID: " + speaker)
+                if speakers[speaker]["voice_profile_id"] is None:
+                    missing_voices.append({"segment_id": sid, "speaker_id": speaker})
         require(isinstance(seg.get("delivery", {}), dict), "Delivery must be separate metadata")
         cues = seg.get("cues", [])
         require(isinstance(cues, list), "Cues must be an array")
@@ -284,7 +313,7 @@ def validate_annotation(data, scene_bytes, scene_id, cast):
         end = b
     if scene_bytes[end:].strip():
         gaps.append([end, len(scene_bytes)])
-    return doc, gaps, unresolved
+    return doc, gaps, unresolved, missing_voices, nonspoken
 
 
 def production_records(root, events, scenes, views):
@@ -301,6 +330,7 @@ def production_records(root, events, scenes, views):
         cast = validate_cast(data)
         views["production/characters.json"] = data
     pending, stale, gaps, unresolved, invalid = [], [], {}, {}, {}
+    missing_voices, nonspoken, unreviewed_nonspoken = {}, {}, {}
     for sid, scene in scenes.items():
         if sid not in annotations:
             pending.append(sid)
@@ -312,17 +342,25 @@ def production_records(root, events, scenes, views):
             stale.append(sid)
             continue
         try:
-            _, missing, unknown = validate_annotation(data, object_bytes(root, scene["sha256"]), sid, cast)
+            _, missing, unknown, voices, silent = validate_annotation(data, object_bytes(root, scene["sha256"]), sid, cast)
             if missing:
                 gaps[sid] = missing
             if unknown:
                 unresolved[sid] = unknown
+            if voices:
+                missing_voices[sid] = voices
+            if silent:
+                nonspoken[sid] = silent
+                unreviewed = [x for x in silent if not x["author_review_recorded"]]
+                if unreviewed:
+                    unreviewed_nonspoken[sid] = unreviewed
         except (ValueError, KeyError, TypeError) as exc:
             invalid[sid] = str(exc)
     return {"pending_annotations": sorted(pending), "stale_annotations": sorted(stale),
             "uncovered_source_ranges": gaps, "unresolved_speakers": unresolved,
-            "invalid_annotations": invalid,
-            "structural_annotation_check": "pass" if scenes and cast and not any((pending, stale, gaps, unresolved, invalid)) else "blocked",
+            "invalid_annotations": invalid, "missing_voice_profiles": missing_voices,
+            "nonspoken_ranges": nonspoken, "unreviewed_nonspoken_ranges": unreviewed_nonspoken,
+            "structural_annotation_check": "pass" if scenes and cast and not any((pending, stale, gaps, unresolved, invalid, missing_voices, unreviewed_nonspoken)) else "blocked",
             "final_render_readiness": "not assessed; editorial, asset, rights and production checks required"}
 
 

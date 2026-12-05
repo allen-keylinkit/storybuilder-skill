@@ -223,5 +223,69 @@ class PreservationTests(unittest.TestCase):
         self.run_cli("validate-production",ok=False)
 
 
+    def test_comma_cast_requires_confirmation(self):
+        char = {"id":"mara","name":"Mara, Felix","entity_type":"person","voice_profile_id":"v1","visual_profile_id":"p1"}
+        cast = {"schema_version":1,"characters":[char]}
+        self.run_cli("cast",self.file(json.dumps(cast).encode()),ok=False)
+        self.assertEqual(self.run_cli("audit")["events"],0)
+        char.update(name="Hale, John",unusual_name_author_confirmed=True,name_confirmation_reason="Author approved surname-first display of one person.")
+        self.run_cli("cast",self.file(json.dumps(cast).encode()))
+        self.assertEqual(self.run_cli("audit")["events"],1)
+
+    def test_same_name_distinct_individuals(self):
+        char = {"id":"john-senior","name":"John Hale","entity_type":"person","voice_profile_id":"v1","visual_profile_id":"p1"}
+        other = dict(char,id="john-junior",voice_profile_id="v2",visual_profile_id="p2")
+        cast = {"schema_version":1,"characters":[char,other]}
+        self.run_cli("cast",self.file(json.dumps(cast).encode()),ok=False)
+        char.update(same_name_author_confirmed=True,identity_disambiguation="Father")
+        other.update(same_name_author_confirmed=True,identity_disambiguation="Father")
+        self.run_cli("cast",self.file(json.dumps(cast).encode()),ok=False)
+        other["identity_disambiguation"]="Son"
+        self.run_cli("cast",self.file(json.dumps(cast).encode()))
+        other["voice_profile_id"]="v1"
+        self.run_cli("cast",self.file(json.dumps(cast).encode()),ok=False)
+        self.assertEqual(self.run_cli("audit")["events"],1)
+
+    def test_speaker_without_voice_blocks_production_not_drafting(self):
+        raw=b"Hello."
+        self.scene(raw)
+        char={"id":"mara","name":"Mara","entity_type":"person","voice_profile_id":None,"visual_profile_id":"p1"}
+        cast={"schema_version":1,"characters":[char]}
+        self.run_cli("cast",self.file(json.dumps(cast).encode()))
+        doc={"schema_version":1,"scene_id":"ch01","source_sha256":hashlib.sha256(raw).hexdigest(),"status":"draft","segments":[
+            {"id":"s1","kind":"dialogue","start_byte":0,"end_byte":6,"source_text":"Hello.","spoken_text":"Hello.","speaker_id":"mara"}]}
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01")
+        report=json.loads(self.run_cli("validate-production",ok=False).stdout)
+        self.assertEqual(report["missing_voice_profiles"],{"ch01":[{"segment_id":"s1","speaker_id":"mara"}]})
+        char["voice_profile_id"]="v1"
+        self.run_cli("cast",self.file(json.dumps(cast).encode()))
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01")
+        self.assertEqual(self.run_cli("validate-production")["structural_annotation_check"],"pass")
+        self.scene(b"Revised prose.")
+
+    def test_nonspoken_requires_revision_bound_review(self):
+        raw=b"Hello."
+        self.scene(raw)
+        cast={"schema_version":1,"characters":[{"id":"mara","name":"Mara","entity_type":"person","voice_profile_id":"v1","visual_profile_id":"p1"}]}
+        self.run_cli("cast",self.file(json.dumps(cast).encode()))
+        h=hashlib.sha256(raw).hexdigest()
+        seg={"id":"s1","kind":"nonspoken","start_byte":0,"end_byte":6,"source_text":"Hello.","spoken_text":None,"speaker_id":None}
+        doc={"schema_version":1,"scene_id":"ch01","source_sha256":h,"status":"reviewed","segments":[seg]}
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01")
+        report=json.loads(self.run_cli("validate-production",ok=False).stdout)
+        self.assertEqual(report["unreviewed_nonspoken_ranges"]["ch01"][0]["source_text"],"Hello.")
+        seg["nonspoken_review"]={"author_confirmed":True,"reason":"Author explicitly approved visual-only text.","source_sha256":"0"*64,"start_byte":0,"end_byte":6}
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01")
+        self.run_cli("validate-production",ok=False)
+        seg["nonspoken_review"]["source_sha256"]=h
+        self.run_cli("annotate",self.file(json.dumps(doc).encode()),"--scene","ch01")
+        report=self.run_cli("validate-production")
+        self.assertEqual(report["structural_annotation_check"],"pass")
+        self.assertTrue(report["nonspoken_ranges"]["ch01"][0]["author_review_recorded"])
+        self.assertEqual(report["unreviewed_nonspoken_ranges"],{})
+        self.scene(b"Hello again.")
+        self.run_cli("validate-production",ok=False)
+
+
 if __name__ == "__main__":
     unittest.main()
