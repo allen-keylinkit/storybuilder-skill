@@ -301,16 +301,36 @@ def working_manifest(root):
 
 
 def snapshot(root, ref):
-    paths = git(root, "ls-tree", "-r", "--name-only", "-z", ref).stdout.split(b"\0")
-    result = {}
-    for raw in paths:
+    entries = git(root, "ls-tree", "-r", "-z", ref).stdout.split(b"\0")
+    paths = {}
+    for raw in entries:
         if not raw:
             continue
-        path = raw.decode("utf-8")
+        info, name = raw.split(b"\t", 1)
+        mode, kind, oid = info.decode("ascii").split()
+        path = name.decode("utf-8")
         if path.split("/")[0] in MANAGED:
-            b = git(root, "show", ref + ":" + path).stdout
-            result[path] = {"sha256": digest(b), "bytes": len(b)}
-    return result
+            require(kind == "blob" and mode in ("100644", "100755"), "Unexpected Git entry: " + path)
+            paths[path] = oid
+    oids = sorted(set(paths.values()))
+    # Read actual object bytes in a single Git invocation rather than spawning Git per file.
+    proc = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"],
+                          input=("".join(oid + "\n" for oid in oids)).encode("ascii"),
+                          capture_output=True)
+    require(proc.returncode == 0, "Unable to read Git blobs")
+    from io import BytesIO
+    stream = BytesIO(proc.stdout)
+    hashes = {}
+    for oid in oids:
+        header = stream.readline().decode("ascii").split()
+        require(len(header) == 3 and header[0] == oid and header[1] == "blob",
+                "Missing or invalid Git object")
+        size = int(header[2])
+        b = stream.read(size)
+        require(len(b) == size and stream.read(1) == b"\n", "Truncated Git blob")
+        hashes[oid] = {"sha256": digest(b), "bytes": size}
+    require(stream.read() == b"", "Unexpected Git batch output")
+    return {path: hashes[oid] for path, oid in paths.items()}
 
 
 def sync(root, remote, branch):
