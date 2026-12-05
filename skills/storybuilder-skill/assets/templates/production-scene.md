@@ -15,3 +15,8 @@ Coverage check:
 Approval and render status:
 
 Repeat for every scene. Preserve the entire master, not only this template.
+
+Character IDs present (one per individual):
+Appearance state and visual reference per individual:
+One speaker ID and voice profile per spoken segment:
+Unresolved identity/attribution checks:
