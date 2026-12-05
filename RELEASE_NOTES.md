@@ -1,3 +1,12 @@
+# Story Builder 0.2.1
+
+- Reject comma-delimited character names by default; permit explicitly author-confirmed single-person names with a reason.
+- Allow intentionally same-name individuals only with author confirmation and unique disambiguation; unique IDs and profile isolation still enforced.
+- Report missing voice profiles for speaking segments and block structural validation until assigned.
+- Report every non-whitespace nonspoken source range; block unreviewed omissions. Intentional exclusions require recorded explicit approval bound to scene hash and exact byte range. A scene-level reviewed flag is insufficient.
+- Four new regression cases cover the reported defects, including stale or invalid approvals and draft preservation. Author confirmation fields record asserted approvals; they are not cryptographic human authentication. No automatic semantic attribution or final render validation claim.
+- README links to current workflow runs. Project schema remains v1; existing records with newly ambiguous names may require correction before validation. Manuscript data is not rewritten.
+
 # Story Builder 0.2.0
 
 - Canonical install path: skills/storybuilder-skill/ only; root is a compatibility mirror. Both skill instructions and safety policies match.

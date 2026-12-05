@@ -71,7 +71,7 @@ The CLI stores exact supplied bytes and append-only source events, materializes 
 
 The skill cannot intercept every ordinary AI chat or automatically recover unavailable history. Provider-specific exports may need conversion; normalized JSONL import is supported. Audio playback and rendering depend on external host capabilities. Mythiverse managed hosting, publishing and production are not required or included. Keep independent backups, especially of large media.
 
-[Release notes](RELEASE_NOTES.md) · [Preservation test results](https://github.com/allen-keylinkit/storybuilder-skill/actions/runs/47504597625) · [Privacy](PRIVACY.md) · [Use terms](TERMS.md)
+[Release notes](RELEASE_NOTES.md) · [Preservation test results](https://github.com/allen-keylinkit/storybuilder-skill/actions/workflows/tests.yml) · [Privacy](PRIVACY.md) · [Use terms](TERMS.md)
 
 ## Free independent use
 
@@ -79,6 +79,8 @@ The founder intends this skill to be usable without paying Mythiverse or ever jo
 
 The story that inspired this project asks what happens when humanity stops creating. Story Builder is a practical answer: use AI to help create, not to surrender control.
 
-## Version 0.2.0
+## Version 0.2.1
 
 The installed skill now includes its regression tests. Use `cast`, `annotate` and `validate-production` for structural production checks; see [the workflow](skills/storybuilder-skill/references/workflows.md). Drafting remains independent of optional annotations. Structural validation is not final render approval.
+
+0.2.1 adds explicit review for unusual or shared names, missing speaking voice profiles and nonspoken source ranges. See the release notes and current CI results.

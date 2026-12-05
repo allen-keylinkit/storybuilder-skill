@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "mythiverse-story-builder",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Develop and revise stories, maintain canon, and prepare portable manuscripts and production scripts.",
   "author": {
     "name": "Mythiverse",
@@ -39,7 +39,7 @@
         "logo": "./assets/icon.svg"
       },
       "publication": {
-        "release_notes": "Canonical portable skill, unified safety guidance, structural cast and annotation validation, installed regression tests and MIT licensing."
+        "release_notes": "Harden character identity, speaking voice profile and nonspoken source review checks; preserve draft flow."
       }
     }
   },
