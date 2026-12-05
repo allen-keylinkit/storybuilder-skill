@@ -108,7 +108,7 @@ def object_bytes(root, h):
 
 def parse_jsonl(data):
     rows = []
-    for n, line in enumerate(data.decode("utf-8").splitlines(), 1):
+    for n, line in enumerate(data.decode("utf-8").split("\n"), 1):
         if not line.strip():
             continue
         row = json.loads(line)
@@ -243,11 +243,17 @@ def audit(root, expected=None, check_views=True):
             require((root / name).read_bytes() == data, "Derived file mismatch: " + name)
     missing = []
     if expected is not None:
+        require(isinstance(expected, list) and all(isinstance(i, str) and ID.fullmatch(i) for i in expected),
+                "Expected scenes must be a JSON array of valid IDs")
         missing = sorted(set(expected) - set(scenes))
     gaps = [e["seq"] for e in ev if e["kind"] == "gap"]
+    partial = [e["seq"] for e in ev if e["kind"] == "capture" and e.get("status") != "complete"]
+    referenced = {e["sha256"] for e in ev}
+    orphan = sorted(p.name for p in (root / "objects").glob("*") if p.name not in referenced)
     return {"events": len(ev), "scenes": sorted(scenes), "locks": sorted(locks),
             "missing_expected_scenes": missing, "reported_gap_events": gaps,
-            "stale_productions": stale, "historical_completeness": "unknown; inspect source coverage"}
+            "stale_productions": stale, "partial_or_unknown_captures": partial, "orphan_objects": orphan,
+            "historical_completeness": "unknown; inspect source coverage"}
 
 
 def checkpoint(root):
@@ -270,6 +276,11 @@ def checkpoint(root):
     paths = [n for n in MANAGED if (root / n).exists() and
              ((root / n).is_file() or any((root / n).rglob("*")))]
     git(root, "add", "--", *paths)
+    tree = git(root, "write-tree").stdout.decode().strip()
+    tracked = git(root, "ls-tree", "-r", "--name-only", "-z", tree).stdout.split(b"\0")
+    require(all(not x or x.decode("utf-8").split("/")[0] in MANAGED for x in tracked),
+            "Unexpected tracked files; do not publish an unrelated repository")
+    require(snapshot(root, tree) == working_manifest(root), "Staged bytes differ from working source")
     if git(root, "diff", "--cached", "--quiet", check=False).returncode != 0:
         git(root, "commit", "-m", f"Story Builder checkpoint: {len(ev)} events")
     sha = git(root, "rev-parse", "HEAD").stdout.decode().strip()
