@@ -32,7 +32,7 @@ def encode(value):
 
 
 def git(root, *args, check=True):
-    p = subprocess.run(["git", "-C", str(root), "-c", "core.hooksPath=/dev/null", *args],
+    p = subprocess.run(["git", "-C", str(root), "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", *args],
                        capture_output=True)
     if check and p.returncode:
         # Do not leak remote credentials or private source in Git error output.
@@ -109,7 +109,8 @@ def object_bytes(root, h):
 def read_events(root):
     events = []
     prev = None
-    for n, p in enumerate(sorted((root / "events").glob("*.json")), 1):
+    for n, p in enumerate(sorted((root / "events").glob("*")), 1):
+        require(p.is_file() and p.suffix == ".json", "Unexpected event entry: " + p.name)
         raw = p.read_bytes()
         e = json.loads(raw)
         require(p.name == f"{n:08d}.json" and e["seq"] == n and e["prev"] == prev,
@@ -215,7 +216,12 @@ def checkpoint(root):
             if p.is_file():
                 require(p.relative_to(root).as_posix() in views, "Unexpected derived file: " + str(p))
     for name, data in views.items():
-        write(root / name, data)
+        path = root / name
+        if path.exists() and path.read_bytes() != data:
+            old = git(root, "show", "HEAD:" + name, check=False)
+            require(old.returncode == 0 and old.stdout == path.read_bytes(),
+                    "Unsaved manual edit: " + name + "; preserve it as a new event first")
+        write(path, data)
     audit(root)
     paths = [n for n in MANAGED if (root / n).exists() and
              ((root / n).is_file() or any((root / n).rglob("*")))]
@@ -223,7 +229,20 @@ def checkpoint(root):
     if git(root, "diff", "--cached", "--quiet", check=False).returncode != 0:
         git(root, "commit", "-m", f"Story Builder checkpoint: {len(ev)} events")
     sha = git(root, "rev-parse", "HEAD").stdout.decode().strip()
+    require(snapshot(root, sha) == working_manifest(root), "Committed bytes differ from working source")
     return {"state": "committed_locally", "commit": sha, "audit": audit(root)}
+
+
+def working_manifest(root):
+    result = {}
+    for name in MANAGED:
+        p = root / name
+        entries = [p] if p.is_file() else list(p.rglob("*"))
+        for x in entries:
+            if x.is_file():
+                b = x.read_bytes()
+                result[x.relative_to(root).as_posix()] = {"sha256": digest(b), "bytes": len(b)}
+    return result
 
 
 def snapshot(root, ref):
@@ -245,7 +264,8 @@ def sync(root, remote, branch):
     # No implicit force push; user chooses a configured remote and branch.
     receipt = checkpoint(root)
     sha = receipt["commit"]
-    expected = snapshot(root, sha)
+    expected = working_manifest(root)
+    require(snapshot(root, sha) == expected, "Local commit does not match source manifest")
     url = git(root, "remote", "get-url", remote).stdout.decode().strip()
     pushurl = git(root, "remote", "get-url", "--push", remote).stdout.decode().strip()
     require(url == pushurl, "Different fetch/push URLs are unsupported; configure one remote URL")
