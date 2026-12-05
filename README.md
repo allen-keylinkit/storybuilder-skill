@@ -9,11 +9,12 @@ Install the entire repository as a skill folder named `storybuilder-skill` (not 
 ## Important
 This is a public skill repository, not a place to store your private story. Initialize a separate local project and use a private GitHub, Gitea or other Git remote you control. Remote writes require your authorization. Do not commit secrets. Do not paste private exports into this repository.
 
-The CLI preserves supplied bytes, records append-only events, compiles selected scene revisions, validates locked passages, commits and verifies an independently fetched remote snapshot. It cannot intercept closed AI chat sessions, identify every missing historical message or prove that supplied text is the entire original. Host integration, expressive playback, managed Gitea hosting, web sync and paid production are separate capabilities, not bundled services.
+The CLI preserves supplied bytes, records append-only events, compiles selected scene revisions, validates locked passages, commits and verifies an independently fetched remote snapshot. It supports resumable import of normalized JSONL transcripts, including exact decoded message text and raw archive bytes. It cannot intercept closed AI chat sessions, identify every missing historical message or prove that supplied text is the entire original. Host integration, expressive playback, managed Gitea hosting, web sync and paid production are separate capabilities, not bundled services.
 
 ## Start
 ```sh
 python scripts/storybuilder.py init /path/to/my-story --title "My Story"
+python scripts/storybuilder.py import-jsonl /path/to/my-story /path/to/normalized-transcript.jsonl
 python scripts/storybuilder.py --help
 python -m unittest discover -s tests -v
 ```
