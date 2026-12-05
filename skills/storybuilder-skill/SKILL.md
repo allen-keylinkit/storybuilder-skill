@@ -54,3 +54,7 @@ Read references/install.md for host installation and constraints. Run the synthe
 - Audit the full manuscript, cast, bible, dialogue labels and scene appearances, including minor and silent roles. Detect combined cast rows, duplicate IDs, ambiguous names, missing references and unresolved assignments; block final production on unresolved identity/asset errors. Preserve source prose, and regenerate affected exports after correction. Do not claim semantic attribution is verified by a simple string check.
 
 Regression example: Aaron (emergency physician), Emily (nurse and Aaron's wife), and an unnamed clinical colleague in The War of the Worlds: The Signal must be three separate identities, not "AARON / EMILY / CLINICIAN". Their relationship does not justify a shared voice or image.
+
+## Invisible production annotations
+
+Follow [Production Integrity Standard](references/production-integrity.md). Keep author-facing prose and playback clean. Preserve exact full text first, capture lightweight source-linked sidecar annotations where possible, inherit scene defaults, flag uncertainty, and enrich later without interrupting creative flow. Optional production detail must never block drafting; unresolved identity and coverage errors block final rendering. Use available capture utilities; automatic tagging and validation are not yet implemented. Do not claim a background job or complete metadata unless verified.
