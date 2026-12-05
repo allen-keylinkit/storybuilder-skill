@@ -1,3 +1,11 @@
+# Story Builder 0.2.2
+
+- Preserve legacy casts that fail current validation rules. Audit reports invalid_cast and blocks structural production validation, not drafting, capture, checkpoint, export, sync or cast correction.
+- Keep storage integrity failures fatal. No schema migration or destructive rewriting of history.
+- Reject semicolon, pipe and standalone 'with' joined-name patterns in new cast submissions; document heuristic limitations and editorial review.
+- Add a real upgrade regression using the exact historical 0.2.0 CLI from commit 83a31811160c05d11c07c44ab32174261f439df3, including export/restore, remote sync, cast repair, annotation refresh and historical byte preservation. Add separator and corruption regressions. Historical CLI is a synthetic test fixture only, not a supported production executable.
+- CI tests the installed canonical skill; see current workflow results for release evidence.
+
 # Story Builder 0.2.1
 
 - Reject comma-delimited character names by default; permit explicitly author-confirmed single-person names with a reason.

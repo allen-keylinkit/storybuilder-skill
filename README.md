@@ -79,8 +79,10 @@ The founder intends this skill to be usable without paying Mythiverse or ever jo
 
 The story that inspired this project asks what happens when humanity stops creating. Story Builder is a practical answer: use AI to help create, not to surrender control.
 
-## Version 0.2.1
+## Version 0.2.2
 
 The installed skill now includes its regression tests. Use `cast`, `annotate` and `validate-production` for structural production checks; see [the workflow](skills/storybuilder-skill/references/workflows.md). Drafting remains independent of optional annotations. Structural validation is not final render approval.
 
 0.2.1 adds explicit review for unusual or shared names, missing speaking voice profiles and nonspoken source ranges. See the release notes and current CI results.
+
+0.2.2 fixes legacy cast compatibility: stricter production policies never lock older projects out of writing, backups or cast repair. New cast submissions reject additional obvious joined-name patterns. See release notes for the upgrade regression.
