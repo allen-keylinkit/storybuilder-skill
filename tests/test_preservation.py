@@ -1,0 +1,170 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+CLI = Path(__file__).resolve().parents[1] / "scripts" / "storybuilder.py"
+
+
+class PreservationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.root = self.base / "story"
+        self.env = dict(os.environ, GIT_AUTHOR_NAME="Synthetic author",
+                        GIT_AUTHOR_EMAIL="synthetic@example.invalid",
+                        GIT_COMMITTER_NAME="Synthetic tester",
+                        GIT_COMMITTER_EMAIL="tester@example.invalid",
+                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self.run_cli("init", "--title", "Synthetic story")
+
+    def run_cli(self, command, *args, ok=True, root=None):
+        p = subprocess.run([sys.executable, str(CLI), command, str(root or self.root),
+                            *map(str, args)], capture_output=True, env=self.env)
+        if ok:
+            self.assertEqual(p.returncode, 0, p.stderr.decode(errors="replace"))
+            return json.loads(p.stdout)
+        self.assertNotEqual(p.returncode, 0, p.stdout.decode(errors="replace"))
+        return p
+
+    def git(self, *args, root=None):
+        p = subprocess.run(["git", "-C", str(root or self.root), *map(str, args)],
+                           capture_output=True, env=self.env)
+        self.assertEqual(p.returncode, 0, p.stderr.decode(errors="replace"))
+        return p.stdout
+
+    def file(self, data):
+        p = self.base / "input"
+        p.write_bytes(data)
+        return p
+
+    def scene(self, data, **kwargs):
+        return self.run_cli("scene", self.file(data), "--id", kwargs.get("id", "ch01"),
+                            "--order", kwargs.get("order", 10), "--origin", "revision",
+                            ok=kwargs.get("ok", True))
+
+    def test_exact_bytes_and_revision_history(self):
+        original = "Chapter 1\r\n\n“Hello,” she said.\n".encode()
+        cap = self.run_cli("capture", self.file(original), "--role", "assistant", "--status", "complete")
+        e = cap["event"]["seq"]
+        self.run_cli("scene", self.file(original), "--id", "ch01", "--order", 10,
+                     "--origin", "original", "--source-event", e)
+        self.assertEqual((self.root/"manuscript/master.md").read_bytes(), original)
+        self.scene(b"New draft.")
+        self.assertEqual((self.root/"objects"/hashlib.sha256(original).hexdigest()).read_bytes(), original)
+        self.assertEqual(self.git("show", cap["commit"]+":objects/"+hashlib.sha256(original).hexdigest()), original)
+
+    def test_summary_cannot_pass_exact_source_verification(self):
+        b = b"Full chapter, not a summary."
+        e = self.run_cli("capture", self.file(b), "--role", "assistant")["event"]["seq"]
+        self.run_cli("scene", self.file(b"Summary."), "--id", "ch01", "--order", 10,
+                     "--origin", "original", "--source-event", e, ok=False)
+        self.assertEqual(self.run_cli("audit")["scenes"], [])
+
+    def test_cruel_irony_1141_turns_25_missing_chapters(self):
+        rows = [{"role":"assistant", "content":f"Full chapter {i}: complete synthetic prose.",
+                 "id":f"m{i}", "status":"complete"} for i in range(1,6)]
+        rows += [{"role":"assistant", "content":f"Summary of chapter {i}.",
+                  "id":f"m{i}"} for i in range(6,31)]
+        rows += [{"role":"user", "content":f"Note {i}", "id":f"note{i}"} for i in range(1111)]
+        self.assertEqual(len(rows), 1141)
+        raw = ("\n".join(json.dumps(row) for row in rows)+"\n").encode()
+        path = self.file(raw)
+        first = self.run_cli("import-jsonl", path)
+        self.assertEqual(first["imported"]["messages"], 1141)
+        self.assertEqual(self.run_cli("import-jsonl", path)["imported"]["new_messages"], 0)
+        for i in range(1,6):
+            self.run_cli("scene", self.file(rows[i-1]["content"].encode()), "--id", f"ch{i:02d}",
+                         "--order", i, "--origin", "original", "--source-event", i+1)
+        expected = self.file(json.dumps([f"ch{i:02d}" for i in range(1,31)]).encode())
+        p = self.run_cli("audit", "--expected-scenes", expected, ok=False)
+        report = json.loads(p.stdout)
+        self.assertEqual(len(report["missing_expected_scenes"]), 25)
+        self.assertEqual(report["historical_completeness"], "unknown; inspect source coverage")
+
+    def test_jsonl_unicode_and_partial(self):
+        message = "First\r\nSecond\u2028Third\u0000end"
+        raw = (json.dumps({"id":"a", "role":"assistant", "content":message,
+                           "status":"partial"}, ensure_ascii=False)+"\n").encode()
+        out = self.run_cli("import-jsonl", self.file(raw))
+        self.assertEqual(out["imported"]["new_messages"], 1)
+        self.assertEqual((self.root/"objects"/hashlib.sha256(message.encode()).hexdigest()).read_bytes(),
+                         message.encode())
+        self.assertIn(2, self.run_cli("audit")["partial_or_unknown_captures"])
+
+    def test_locked_dialogue_and_explicit_unlock(self):
+        self.scene(b"She said: Ready?")
+        self.run_cli("lock", self.file(b"Ready?"), "--id", "line1", "--scene", "ch01")
+        self.scene(b"She said: Go!", ok=False)
+        self.assertIn("line1", self.run_cli("audit")["locks"])
+        self.run_cli("unlock", self.file(b"Author: change this line."), "--id", "line1")
+        self.scene(b"She said: Go!")
+        self.assertEqual(self.run_cli("audit")["locks"], [])
+
+    def test_canon_bible_and_stale_adaptation(self):
+        self.scene(b"Full story.")
+        self.run_cli("canon", self.file(b"Approved decision."), "--id", "setting")
+        self.run_cli("bible", self.file(b"Character bio."), "--id", "mara")
+        h = hashlib.sha256(b"Full story.").hexdigest()
+        self.run_cli("production", self.file(b"NARRATOR: Full story."), "--format", "audiobook",
+                     "--manuscript-sha256", h)
+        self.assertEqual(self.run_cli("audit")["stale_productions"], [])
+        self.scene(b"Revised story.")
+        self.assertEqual(self.run_cli("audit")["stale_productions"], ["audiobook"])
+
+    def test_detect_tampering_and_manual_edit(self):
+        self.scene(b"Original.")
+        p = self.root/"manuscript/scenes/ch01.md"
+        p.write_bytes(b"Manual change.")
+        self.run_cli("audit", ok=False)
+        self.run_cli("checkpoint", ok=False)
+        self.assertEqual(p.read_bytes(), b"Manual change.")
+        p.write_bytes(b"Original.")
+        (self.root/"objects"/hashlib.sha256(b"Original.").hexdigest()).write_bytes(b"Corrupted.")
+        self.run_cli("audit", ok=False)
+        self.run_cli("checkpoint", ok=False)
+
+    def test_remote_verification_and_conflict(self):
+        self.scene(b"Full story.")
+        bare = self.base/"remote.git"
+        self.git("init", "--bare", "-b", "main", bare, root=self.base)
+        self.git("remote", "add", "origin", bare)
+        receipt = self.run_cli("sync")
+        self.assertEqual(receipt["state"], "remote_verified")
+        self.assertEqual(receipt["files"]["manuscript/master.md"]["sha256"],
+                         hashlib.sha256(b"Full story.").hexdigest())
+        clone = self.base/"other"
+        self.git("clone", bare, clone, root=self.base)
+        self.run_cli("capture", self.file(b"Remote author turn."), "--role", "user", root=clone)
+        self.git("push", "origin", "main", root=clone)
+        self.scene(b"Different local revision.")
+        self.run_cli("sync", ok=False)
+        self.assertEqual((self.root/"manuscript/master.md").read_bytes(), b"Different local revision.")
+
+    def test_failed_remote_and_bundle_restore(self):
+        self.scene(b"Full story.")
+        self.git("remote", "add", "origin", self.base/"missing.git")
+        self.run_cli("sync", ok=False)
+        dest = self.base/"story.bundle"
+        out = self.run_cli("export", dest)
+        self.assertEqual(out["bundle_sha256"], hashlib.sha256(dest.read_bytes()).hexdigest())
+        restored = self.base/"restored"
+        self.git("clone", "-b", "main", dest, restored, root=self.base)
+        self.assertEqual(self.run_cli("audit", root=restored)["scenes"], ["ch01"])
+        self.assertEqual((restored/"manuscript/master.md").read_bytes(), b"Full story.")
+
+    def test_partial_import_and_invalid_paths(self):
+        self.run_cli("gap", self.file(b"Missing messages 5-25."))
+        self.assertEqual(self.run_cli("audit")["reported_gap_events"], [1])
+        self.scene(b"Unsafe path.", id="../escape", ok=False)
+        self.run_cli("import-jsonl", self.file(b"not valid JSON"), ok=False)
+        self.assertEqual(self.run_cli("audit")["events"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
