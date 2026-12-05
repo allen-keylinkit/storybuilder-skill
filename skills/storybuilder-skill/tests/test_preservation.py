@@ -287,5 +287,74 @@ class PreservationTests(unittest.TestCase):
         self.run_cli("validate-production",ok=False)
 
 
+    def test_upgrade_legacy_cast_remains_editable_exportable_and_repairable(self):
+        # Run the actual 0.2.0 CLI against a fresh synthetic project, then
+        # open that repository with the current installed executable.
+        legacy_cli = CLI.parent.parent / "tests" / "fixtures" / "storybuilder_0_2_0.py"
+        legacy_root = self.base / "legacy-story"
+
+        def legacy(*args):
+            p = subprocess.run([sys.executable, str(legacy_cli), *map(str,args)],
+                               capture_output=True, env=self.env)
+            self.assertEqual(p.returncode,0,p.stderr.decode(errors="replace"))
+            return json.loads(p.stdout)
+
+        legacy("init",legacy_root,"--title","Upgrade fixture")
+        legacy("scene",legacy_root,self.file(b"Hello."),"--id","ch01","--order",10,"--origin","revision")
+        char={"id":"john","name":"Hale, John","entity_type":"person","voice_profile_id":"v1","visual_profile_id":"p1"}
+        cast={"schema_version":1,"characters":[char]}
+        original=self.file(json.dumps(cast).encode()).read_bytes()
+        saved=legacy("cast",legacy_root,self.file(original))
+        old_hash=saved["event"]["sha256"]
+        annotation={"schema_version":1,"scene_id":"ch01","source_sha256":hashlib.sha256(b"Hello.").hexdigest(),"status":"draft","segments":[
+            {"id":"s1","kind":"dialogue","start_byte":0,"end_byte":6,"source_text":"Hello.","spoken_text":"Hello.","speaker_id":"john"}]}
+        legacy("annotate",legacy_root,self.file(json.dumps(annotation).encode()),"--scene","ch01")
+        report=self.run_cli("audit",root=legacy_root)["production_annotations"]
+        self.assertEqual(report["invalid_cast"]["sha256"],old_hash)
+        self.assertEqual(report["structural_annotation_check"],"blocked")
+        self.assertEqual((legacy_root/"production/characters.json").read_bytes(),original)
+        self.run_cli("validate-production",root=legacy_root,ok=False)
+        self.run_cli("capture",self.file(b"Author continues."),"--role","user","--status","complete",root=legacy_root)
+        self.run_cli("scene",self.file(b"Revised prose."),"--id","ch01","--order",10,"--origin","revision",root=legacy_root)
+        self.run_cli("checkpoint",root=legacy_root)
+        dest=self.base/"legacy.bundle"
+        self.run_cli("export",dest,root=legacy_root)
+        restored=self.base/"legacy-restored"
+        self.git("clone","-b","main",dest,restored,root=self.base)
+        self.assertEqual(self.run_cli("audit",root=restored)["production_annotations"]["invalid_cast"]["sha256"],old_hash)
+        self.assertEqual((restored/"manuscript/master.md").read_bytes(),b"Revised prose.")
+        bare=self.base/"legacy-remote.git"
+        self.git("init","--bare","-b","main",bare,root=self.base)
+        self.git("remote","add","origin",bare,root=legacy_root)
+        self.assertEqual(self.run_cli("sync",root=legacy_root)["state"],"remote_verified")
+        self.run_cli("cast",self.file(original),root=legacy_root,ok=False)
+        char.update(unusual_name_author_confirmed=True,name_confirmation_reason="Author confirms surname-first display.")
+        self.run_cli("cast",self.file(json.dumps(cast).encode()),root=legacy_root)
+        self.assertIsNone(self.run_cli("audit",root=legacy_root)["production_annotations"]["invalid_cast"])
+        self.assertEqual((legacy_root/"objects"/old_hash).read_bytes(),original)
+        self.assertEqual(self.git("show",saved["commit"]+":production/characters.json",root=legacy_root),original)
+        text="Revised prose."
+        annotation["source_sha256"]=hashlib.sha256(text.encode()).hexdigest()
+        annotation["segments"][0].update(source_text=text,spoken_text=text,end_byte=len(text))
+        self.run_cli("annotate",self.file(json.dumps(annotation).encode()),"--scene","ch01",root=legacy_root)
+        self.assertEqual(self.run_cli("validate-production",root=legacy_root)["structural_annotation_check"],"pass")
+
+    def test_joined_name_separators(self):
+        char={"id":"mara","name":"Mara","entity_type":"person","voice_profile_id":"v1","visual_profile_id":"p1"}
+        cast={"schema_version":1,"characters":[char]}
+        for name in ("Mara; Felix","Mara | Felix","Mara with Felix"):
+            with self.subTest(name=name):
+                char["name"]=name
+                self.run_cli("cast",self.file(json.dumps(cast).encode()),ok=False)
+        self.assertEqual(self.run_cli("audit")["events"],0)
+
+    def test_legacy_cast_object_corruption_is_not_downgraded_to_warning(self):
+        char={"id":"mara","name":"Mara","entity_type":"person","voice_profile_id":"v1","visual_profile_id":"p1"}
+        saved=self.run_cli("cast",self.file(json.dumps({"schema_version":1,"characters":[char]}).encode()))
+        (self.root/"objects"/saved["event"]["sha256"]).write_bytes(b"corrupt")
+        self.run_cli("audit",ok=False)
+        self.run_cli("capture",self.file(b"New turn"),"--role","user",ok=False)
+
+
 if __name__ == "__main__":
     unittest.main()

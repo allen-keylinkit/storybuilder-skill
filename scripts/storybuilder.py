@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Story Builder 0.2.1: local-first, byte-preserving project journal and Git CLI."""
+"""Story Builder 0.2.2: local-first, byte-preserving project journal and Git CLI."""
 import argparse
 import contextlib
 import hashlib
@@ -216,7 +216,7 @@ def validate_cast(data):
         require(char.get("entity_type") in ("person", "fictional_source", "narrator"),
                 "A character must represent one individual, not a group")
         name = char.get("name")
-        require(isinstance(name, str) and name.strip() and not re.search(r"[/&+]|\band\b", name, re.I),
+        require(isinstance(name, str) and name.strip() and not re.search(r"[/&+;|]|\b(?:and|with)\b", name, re.I),
                 "Combined or empty character name")
         if "," in name:
             require(char.get("unusual_name_author_confirmed") is True and
@@ -325,10 +325,16 @@ def production_records(root, events, scenes, views):
         elif e["kind"] == "annotate":
             annotations[e["id"]] = e
     cast = None
+    invalid_cast = None
     if cast_event:
+        # Storage integrity errors remain fatal. Validation-policy errors do not.
         data = object_bytes(root, cast_event["sha256"])
-        cast = validate_cast(data)
         views["production/characters.json"] = data
+        try:
+            cast = validate_cast(data)
+        except (ValueError, KeyError, TypeError) as exc:
+            invalid_cast = {"event": cast_event["seq"], "sha256": cast_event["sha256"],
+                            "error": str(exc), "repair": "Save a corrected register using cast; original remains in history."}
     pending, stale, gaps, unresolved, invalid = [], [], {}, {}, {}
     missing_voices, nonspoken, unreviewed_nonspoken = {}, {}, {}
     for sid, scene in scenes.items():
@@ -341,8 +347,12 @@ def production_records(root, events, scenes, views):
         if e["scene_sha256"] != scene["sha256"] or e.get("cast_sha256") != (cast_event["sha256"] if cast_event else None):
             stale.append(sid)
             continue
+        if invalid_cast is not None:
+            invalid[sid] = "Current cast requires repair before annotation validation"
+            continue
+        scene_data = object_bytes(root, scene["sha256"])
         try:
-            _, missing, unknown, voices, silent = validate_annotation(data, object_bytes(root, scene["sha256"]), sid, cast)
+            _, missing, unknown, voices, silent = validate_annotation(data, scene_data, sid, cast)
             if missing:
                 gaps[sid] = missing
             if unknown:
@@ -358,9 +368,10 @@ def production_records(root, events, scenes, views):
             invalid[sid] = str(exc)
     return {"pending_annotations": sorted(pending), "stale_annotations": sorted(stale),
             "uncovered_source_ranges": gaps, "unresolved_speakers": unresolved,
+            "invalid_cast": invalid_cast,
             "invalid_annotations": invalid, "missing_voice_profiles": missing_voices,
             "nonspoken_ranges": nonspoken, "unreviewed_nonspoken_ranges": unreviewed_nonspoken,
-            "structural_annotation_check": "pass" if scenes and cast and not any((pending, stale, gaps, unresolved, invalid, missing_voices, unreviewed_nonspoken)) else "blocked",
+            "structural_annotation_check": "pass" if scenes and cast and not any((invalid_cast, pending, stale, gaps, unresolved, invalid, missing_voices, unreviewed_nonspoken)) else "blocked",
             "final_render_readiness": "not assessed; editorial, asset, rights and production checks required"}
 
 
